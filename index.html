@@ -217,7 +217,184 @@
     }
   
 .agent-restricted #btnRemoveDuplicates,.agent-restricted #btnBulkDelete,.agent-restricted .del-btn,.agent-restricted #btnImport {display:none !important;}
-</style>
+/* ===== CRM Responsive Layout Fix ===== */
+
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+}
+
+#mainApp {
+    width: 100% !important;
+    max-width: 1920px !important;
+    margin: 0 auto !important;
+}
+
+/* توسيع إطار الصفحة */
+
+#standardCRMSection {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* منع قص الجدول */
+
+#standardCRMSection .overflow-x-auto {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto !important;
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+/* ضبط حجم الجدول */
+
+table:has(#tableBody) {
+    width: 100% !important;
+    min-width: 1350px !important;
+    table-layout: auto !important;
+    border-collapse: collapse;
+}
+
+/* ضبط المسافات الداخلية */
+
+table:has(#tableBody) th,
+#tableBody td {
+    padding: 12px 8px !important;
+    vertical-align: middle !important;
+    font-size: 12px;
+}
+
+/* تحديد عرض الأعمدة */
+
+#tableBody td:nth-child(1),
+#tableBody td:nth-child(2) {
+    width: 36px;
+    min-width: 36px;
+    text-align: center;
+}
+
+#tableBody td:nth-child(3) {
+    min-width: 170px;
+    white-space: normal;
+    line-height: 1.6;
+}
+
+#tableBody td:nth-child(4) {
+    min-width: 125px;
+    white-space: nowrap;
+}
+
+#tableBody td:nth-child(5),
+#tableBody td:nth-child(6),
+#tableBody td:nth-child(7) {
+    min-width: 65px;
+    white-space: nowrap;
+}
+
+#tableBody td:nth-child(8) {
+    min-width: 125px;
+}
+
+#tableBody td:nth-child(9) {
+    min-width: 165px;
+}
+
+#tableBody td:nth-child(10) {
+    min-width: 85px;
+}
+
+#tableBody td:nth-child(11) {
+    min-width: 90px;
+}
+
+#tableBody td:nth-child(12) {
+    min-width: 150px;
+    max-width: 200px;
+}
+
+#tableBody td:last-child {
+    min-width: 200px;
+    white-space: nowrap;
+}
+
+/* ضبط أزرار الإجراءات */
+
+#tableBody td:last-child .flex {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    justify-content: center;
+    gap: 5px !important;
+}
+
+#tableBody td:last-child button,
+#tableBody td:last-child a {
+    flex-shrink: 0;
+    padding: 7px 9px !important;
+    font-size: 11px !important;
+    min-height: 32px;
+}
+
+/* تثبيت رأس الجدول */
+
+table:has(#tableBody) thead th {
+    position: sticky;
+    top: 0;
+    background: #f8fafc;
+    z-index: 5;
+}
+
+/* تحسين شريط التمرير */
+
+.overflow-x-auto::-webkit-scrollbar {
+    height: 8px;
+}
+
+.overflow-x-auto::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 10px;
+}
+
+.overflow-x-auto::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 10px;
+}
+
+/* استغلال مساحة الشاشات الكبيرة */
+
+@media (min-width: 1600px) {
+    body {
+        padding: 16px 24px !important;
+    }
+
+    #mainApp {
+        max-width: 98% !important;
+    }
+}
+
+/* الشاشات الصغيرة */
+
+@media (max-width: 768px) {
+    body {
+        padding: 8px !important;
+    }
+
+    #mainApp {
+        max-width: 100% !important;
+    }
+
+    table:has(#tableBody) {
+        min-width: 1350px !important;
+    }
+}
+  </style>
 </head>
 <body class="bg-gray-50 text-gray-800 p-4 md:p-6 min-h-screen">
 
