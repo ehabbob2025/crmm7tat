@@ -2247,50 +2247,92 @@
         }
       }
 
+      let vipImportBusy = false;
       async function importVipFile(file) {
-        if (!file || !supabase || !canAccessVip()) return;
-        const reader = new FileReader();
-        reader.onload = async function(evt) {
-          try {
-            const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
-            const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
-            const todayStr = new Date().toISOString().split('T')[0];
-            const rows = json.map(r => ({
-name: String(
-    r['الاسم'] ||
-    r['اسم العميل'] ||
-    r['Name'] ||
-    r['name'] ||
-    ''
-).trim() || 'بدون اسم',             phone: normalizePhoneNumber(
-    r['الرقم'] ||
-    r['الهاتف'] ||
-    r['رقم الهاتف'] ||
-    r['رقم الموبايل'] ||
-    r['رقم التليفون'] ||
-    r['Phone'] ||
-    r['phone'] ||
-    r['Mobile'] ||
-    r['mobile'] ||
-    ''
-),
-              whatsapp_status: String(r['التواصل واتساب'] || r['حالة التواصل'] || 'لم يتم').trim(),
-              support_status: String(r['حالة الدعم'] || 'غير محدد').trim(),
-              whatsapp_contact_count: 0,
-              last_whatsapp_contact_at: null,
-              amount: parseFloat(String(r['المبلغ'] || 0).replace(/[^0-9.]/g, '')) || 0,
-              date: todayStr
-           })).filter(r => r.phone);
-
-            for (let i = 0; i < rows.length; i += 500) {
-              const { error } = await supabase.from('vip_clients').insert(rows.slice(i, i + 500));
-              if (error) throw error;
+        if (!file || !supabase || !canAccessVip() || vipImportBusy) return;
+        vipImportBusy = true;
+        const button = document.getElementById('btnVipImport');
+        if (button) button.disabled = true;
+        let imported = 0, duplicates = 0, invalid = 0;
+        try {
+          const wb = /\.csv$/i.test(file.name)
+            ? XLSX.read(await file.text(), {type:'string', raw:true})
+            : XLSX.read(await file.arrayBuffer(), {type:'array'});
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          const data = XLSX.utils.sheet_to_json(sheet, {header:1, defval:'', raw:true, blankrows:false});
+          const text = v => String(v ?? '').replace(/[\uFEFF\u200e\u200f]/g,'').trim();
+          const key = v => text(v).toLowerCase().replace(/[أإآ]/g,'ا').replace(/\s+/g,' ');
+          const cleanPhone = v => {
+            let t = text(v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+            if (!/^\+?[\d\s()-]+$/.test(t)) return '';
+            const n = normalizePhoneNumber(t);
+            return /^\d{10,15}$/.test(n) ? n : '';
+          };
+          const headers = ['الرقم','رقم الهاتف','رقم الهاتف (كامل)','الهاتف','رقم الموبايل','رقم التليفون','رقم الجوال','موبايل','phone','mobile','number','phone number','mobile number'].map(key);
+          const special = data.length && key(data[0][2]).includes('بحث بالرقم') && key(data[0][4]).includes('انتقال للرقم');
+          let phoneIndex = -1, headerIndex = -1, nameIndex = -1;
+          let waIndex = -1, supportIndex = -1, amountIndex = -1;
+          if (special) {
+            phoneIndex = 3; nameIndex = 2; headerIndex = 0;
+          } else {
+            for (let i=0; i<Math.min(data.length,20); i++) {
+              const h = data[i].map(key);
+              const j = h.findIndex(v=>headers.includes(v));
+              if (j < 0) continue;
+              phoneIndex=j; headerIndex=i;
+              nameIndex=h.findIndex(v=>['الاسم','اسم العميل','اسم العميلة','name','client name'].map(key).includes(v));
+              waIndex=h.findIndex(v=>['التواصل واتساب','التواصل واتس اب','حالة التواصل','whatsapp_status'].map(key).includes(v));
+              supportIndex=h.findIndex(v=>['حالة الدعم','support_status'].map(key).includes(v));
+              amountIndex=h.findIndex(v=>['المبلغ','amount'].map(key).includes(v));
+              break;
             }
-            alert(`✅ تم استيراد ${rows.length} سجل VIP.`);
-            await fetchVipClientsFromCloud();
-          } catch (e) { alert('خطأ في استيراد VIP: ' + e.message); }
-        };
-        reader.readAsArrayBuffer(file);
+            if (phoneIndex < 0 && data.length && data.every(r=>r.filter(v=>text(v)).length<=1)) {
+              phoneIndex=data.find(r=>r.some(v=>cleanPhone(v)))?.findIndex(v=>cleanPhone(v)) ?? -1;
+            }
+          }
+          if (phoneIndex < 0) throw new Error('لم يتم تحديد عمود الهاتف. استخدم عنوان الرقم أو Phone.');
+          const seen = new Set();
+          for (let offset=0;;offset+=500) {
+            const {data:existing,error}=await supabase.from('vip_clients').select('phone').order('id').range(offset,offset+499);
+            if(error) throw error;
+            existing.forEach(c=>{const n=cleanPhone(c.phone); if(n) seen.add(n);});
+            if(existing.length<500) break;
+          }
+          const rows=[];
+          const todayStr=new Date().toISOString().split('T')[0];
+          for(let i=headerIndex+1;i<data.length;i++){
+            const r=data[i];
+            if(special && key(r[3])==='الرقم') continue;
+            const phone=cleanPhone(r[phoneIndex]);
+            if(!phone){invalid++;continue;}
+            if(seen.has(phone)){duplicates++;continue;}
+            seen.add(phone);
+            rows.push({
+              name:text(r[nameIndex]) || 'بدون اسم',
+              phone,
+              whatsapp_status:text(r[waIndex]) || 'لم يتم',
+              support_status:text(r[supportIndex]) || 'غير محدد',
+              whatsapp_contact_count:0,
+              last_whatsapp_contact_at:null,
+              amount:parseFloat(text(r[amountIndex]).replace(/[^0-9.]/g,'')) || 0,
+              date:todayStr
+            });
+          }
+          for(let i=0;i<rows.length;i+=200){
+            const batch=rows.slice(i,i+200);
+            const {error}=await supabase.from('vip_clients').insert(batch);
+            if(error) throw error;
+            imported+=batch.length;
+          }
+          await fetchVipClientsFromCloud();
+          alert('انتهى استيراد VIP\nتمت إضافة: '+imported+'\nمكررة: '+duplicates+'\nصفوف دون رقم صالح: '+invalid);
+        } catch(e){
+          console.error('VIP import error:',e);
+          alert('خطأ في استيراد VIP: '+e.message+'\nتمت إضافة: '+imported);
+        } finally {
+          vipImportBusy=false;
+          if(button) button.disabled=false;
+        }
       }
 
       function exportVipClients() {
@@ -2761,8 +2803,10 @@ name: String(
             </td>
             <td class="p-3.5 text-xs font-mono text-indigo-700 font-bold">${escapeHtml(assignedUser)}</td>
             <td class="p-3.5 text-xs text-gray-400">${escapeHtml(c.date || '-')}</td>
-            <td class="p-3.5 text-xs text-gray-500 max-w-[180px] truncate" title="${escapeHtml(c.notes || '')}">
-              ${c.notes ? `<span class="bg-gray-100 text-gray-700 px-2 py-0.5 rounded">${escapeHtml(c.notes)}</span>` : '<span class="text-gray-300">-</span>'}
+            <td class="p-3.5 text-xs max-w-[180px]" onclick="event.stopPropagation()">
+              <button type="button" data-id="${escapeHtml(c.id)}" title="${escapeHtml(c.notes || 'إضافة ملاحظة')}" class="notes-btn w-full max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap rounded-lg bg-blue-50 text-blue-700 px-2 py-2 cursor-pointer">
+                ${c.notes ? escapeHtml(c.notes) : '✏️ إضافة ملاحظة'}
+              </button>
             </td>
             <td class="p-3.5 text-center" onclick="event.stopPropagation()">
               <div class="flex items-center justify-center gap-1.5">
@@ -2825,6 +2869,12 @@ name: String(
               logActivity('تغيير حالة', currentUser ? currentUser.username : '-', targetClient ? targetClient.name : '-', `تم تغيير الحالة من [${oldStatus}] إلى [${newStatus}]`);
             }
           }
+        }));
+
+        tbody.querySelectorAll('.notes-btn').forEach(btn => btn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          const client = getActiveSectionClients().find(c => String(c.id) === this.dataset.id);
+          if (client) openClientNotesDialog(client);
         }));
 
         tbody.querySelectorAll('.edit-btn').forEach(btn => btn.addEventListener('click', function() {
@@ -2911,6 +2961,53 @@ name: String(
         }
         document.getElementById('modalTitle').innerText = currentSection === 'women' ? 'إضافة عميلة جديدة (قسم السيدات 🧕)' : 'إضافة عميل جديد (القسم الرجالي)';
         document.getElementById('clientModal').style.display = 'flex';
+      }
+
+      function openClientNotesDialog(client) {
+        if (!currentUser || !supabase) return;
+        const owner = String(currentUser.username || '').toLowerCase();
+        const allowed = c => currentUser && (currentUser.role === 'admin' ||
+          (currentUser.role === 'agent' && String(currentUser.username || '').toLowerCase() === owner &&
+            String(c.assigned_username || '').toLowerCase() === owner));
+        if (!allowed(client)) return;
+        if (document.getElementById('clientNotesDialog')) return;
+        const dialog = document.createElement('dialog');
+        dialog.id = 'clientNotesDialog';
+        dialog.dir = 'rtl';
+        dialog.style.cssText = 'margin:auto;width:min(92vw,520px);max-height:90vh;overflow:auto;border:0;border-radius:18px;padding:22px;background:white;color:#172033;box-shadow:0 15px 60px #0005;';
+        dialog.innerHTML = '<form><h3 style="font-weight:bold;font-size:18px;margin-bottom:12px">ملاحظات العميل</h3><p class="notes-title" style="margin-bottom:12px"></p><textarea aria-label="ملاحظات العميل" rows="6" style="width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:12px;resize:vertical"></textarea><p role="alert" style="color:#b91c1c;margin:8px 0"></p><div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="notes-cancel" style="padding:9px 16px;border:1px solid #cbd5e1;border-radius:8px">إلغاء</button><button type="submit" style="padding:9px 16px;background:#2563eb;color:white;border-radius:8px">حفظ الملاحظات</button></div></form>';
+        const field = dialog.querySelector('textarea');
+        const save = dialog.querySelector('[type=submit]');
+        const cancel = dialog.querySelector('.notes-cancel');
+        const errorEl = dialog.querySelector('[role=alert]');
+        dialog.querySelector('.notes-title').textContent = client.name || client.phone || '';
+        field.value = client.notes || '';
+        document.body.appendChild(dialog);
+        dialog.addEventListener('close',()=>dialog.remove());
+        dialog.addEventListener('cancel', e=>{if(save.disabled)e.preventDefault();});
+        cancel.addEventListener('click',()=>dialog.close());
+        dialog.querySelector('form').addEventListener('submit',async e=>{
+          e.preventDefault();
+          if(save.disabled)return;
+          const latest = getActiveSectionClients().find(c=>String(c.id)===String(client.id));
+          if(!latest || !allowed(latest)){errorEl.textContent='لم تعد لديك صلاحية تعديل هذا العميل.';return;}
+          save.disabled=true;cancel.disabled=true;errorEl.textContent='';
+          try{
+            const notes=field.value.trim();
+            let query=supabase.from('clients').update({notes}).eq('id',client.id);
+            if(currentUser.role==='agent')query=query.eq('assigned_username',latest.assigned_username);
+            const {data,error}=await query.select('id').maybeSingle();
+            if(error)throw error;
+            if(!data)throw new Error('لم يتم الحفظ؛ تحقق من صلاحيات الحساب.');
+            latest.notes=notes;
+            dialog.close();
+            renderTable(true);
+            await fetchClientsFromCloud(true);
+          }catch(err){errorEl.textContent='تعذر حفظ الملاحظات: '+err.message;}
+          finally{save.disabled=false;cancel.disabled=false;}
+        });
+        dialog.showModal();
+        field.focus();
       }
 
       function openEditModal(client) {
