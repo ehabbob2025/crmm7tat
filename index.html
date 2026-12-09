@@ -2262,14 +2262,25 @@ name: String(
     r['Name'] ||
     r['name'] ||
     ''
-).trim() || 'بدون اسم',              phone: normalizePhoneNumber(r['الرقم'] || r['الهاتف'] || r['Phone'] || ''),
+).trim() || 'بدون اسم',             phone: normalizePhoneNumber(
+    r['الرقم'] ||
+    r['الهاتف'] ||
+    r['رقم الهاتف'] ||
+    r['رقم الموبايل'] ||
+    r['رقم التليفون'] ||
+    r['Phone'] ||
+    r['phone'] ||
+    r['Mobile'] ||
+    r['mobile'] ||
+    ''
+),
               whatsapp_status: String(r['التواصل واتساب'] || r['حالة التواصل'] || 'لم يتم').trim(),
               support_status: String(r['حالة الدعم'] || 'غير محدد').trim(),
               whatsapp_contact_count: 0,
               last_whatsapp_contact_at: null,
               amount: parseFloat(String(r['المبلغ'] || 0).replace(/[^0-9.]/g, '')) || 0,
               date: todayStr
-            })).filter(r => r.name || r.phone);
+           })).filter(r => r.phone);
 
             for (let i = 0; i < rows.length; i += 500) {
               const { error } = await supabase.from('vip_clients').insert(rows.slice(i, i + 500));
